@@ -15,12 +15,10 @@
 package org.hyperledger.besu.ethereum.api.jsonrpc;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIOException;
-import static org.assertj.core.api.Assertions.fail;
 import static org.hyperledger.besu.ethereum.api.jsonrpc.RpcApis.ETH;
 import static org.hyperledger.besu.ethereum.api.jsonrpc.RpcApis.NET;
 import static org.hyperledger.besu.ethereum.api.jsonrpc.RpcApis.WEB3;
-import static org.hyperledger.besu.ethereum.api.tls.KnownClientFileUtil.writeToKnownClientsFile;
+import static org.hyperledger.besu.ethereum.api.tls.TlsConfiguration.Builder.aTlsConfiguration;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
 
@@ -49,6 +47,7 @@ import org.hyperledger.besu.metrics.prometheus.MetricsConfiguration;
 import org.hyperledger.besu.nat.NatService;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -69,7 +68,6 @@ import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
-import org.assertj.core.api.Assertions;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.ClassRule;
@@ -91,8 +89,6 @@ public class JsonRpcHttpServiceTlsTest {
   private Map<String, JsonRpcMethod> rpcMethods;
   private final JsonRpcTestHelper testHelper = new JsonRpcTestHelper();
   private final SelfSignedP12Certificate besuCertificate = SelfSignedP12Certificate.create();
-  private final SelfSignedP12Certificate okHttpClientCertificate =
-      SelfSignedP12Certificate.create();
 
   @Before
   public void initServer() throws Exception {
@@ -156,71 +152,36 @@ public class JsonRpcHttpServiceTlsTest {
     return config;
   }
 
-  private TlsConfiguration getRpcHttpTlsConfiguration() {
-    try {
-      final Path knownClientsFile = folder.newFile().toPath();
-      writeToKnownClientsFile(
-          okHttpClientCertificate.getCommonName(),
-          okHttpClientCertificate.getCertificateHexFingerprint(),
-          knownClientsFile);
+  private Optional<TlsConfiguration> getRpcHttpTlsConfiguration() {
+    final TlsConfiguration tlsConfiguration =
+        aTlsConfiguration()
+            .withKeyStorePath(besuCertificate.getKeyStoreFile())
+            .withKeyStorePasswordSupplier(
+                new FileBasedPasswordProvider(createPasswordFile(besuCertificate.getPassword())))
+            .build();
 
-      return new TlsConfiguration(
-          besuCertificate.getKeyStoreFile(),
-          new FileBasedPasswordProvider(createPasswordFile(besuCertificate)),
-          knownClientsFile);
-    } catch (Exception e) {
-      fail("TLS Configuration failed");
-      return null;
+    return Optional.of(tlsConfiguration);
+  }
+
+  private Path createPasswordFile(final char[] password) {
+    try {
+      return Files.writeString(createTempFile(), new String(password));
+    } catch (final IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 
-  private Path createPasswordFile(final SelfSignedP12Certificate selfSignedP12Certificate)
-      throws IOException {
-    return Files.writeString(
-        folder.newFile().toPath(), new String(selfSignedP12Certificate.getPassword()));
+  private Path createTempFile() {
+    try {
+      return folder.newFile().toPath();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   @After
   public void shutdownServer() {
     service.stop().join();
-  }
-
-  @Test
-  public void connectionFailsWhenTlsClientAuthIsNotProvided() {
-    final String id = "123";
-    final String json =
-        "{\"jsonrpc\":\"2.0\",\"id\":" + Json.encode(id) + ",\"method\":\"net_version\"}";
-
-    final OkHttpClient httpClient = getTlsHttpClientWithoutClientAuthentication();
-    assertThatIOException()
-        .isThrownBy(
-            () -> {
-              try (final Response response = httpClient.newCall(buildPostRequest(json)).execute()) {
-                Assertions.fail("Call should have failed. Got: " + response);
-              } catch (final Exception e) {
-                e.printStackTrace();
-                throw e;
-              }
-            });
-  }
-
-  @Test
-  public void connectionFailsWhenClientIsNotWhitelisted() {
-    final String id = "123";
-    final String json =
-        "{\"jsonrpc\":\"2.0\",\"id\":" + Json.encode(id) + ",\"method\":\"net_version\"}";
-
-    final OkHttpClient httpClient = getTlsHttpClientNotTrustedWithServer();
-    assertThatIOException()
-        .isThrownBy(
-            () -> {
-              try (final Response response = httpClient.newCall(buildPostRequest(json)).execute()) {
-                Assertions.fail("Call should have failed. Got: " + response);
-              } catch (final Exception e) {
-                e.printStackTrace();
-                throw e;
-              }
-            });
   }
 
   @Test
@@ -248,20 +209,6 @@ public class JsonRpcHttpServiceTlsTest {
   }
 
   private OkHttpClient getTlsHttpClient() {
-    return TlsOkHttpClientBuilder.anOkHttpClient()
-        .withBesuCertificate(besuCertificate)
-        .withOkHttpCertificate(okHttpClientCertificate)
-        .build();
-  }
-
-  private OkHttpClient getTlsHttpClientNotTrustedWithServer() {
-    return TlsOkHttpClientBuilder.anOkHttpClient()
-        .withBesuCertificate(besuCertificate)
-        .withOkHttpCertificate(SelfSignedP12Certificate.create())
-        .build();
-  }
-
-  private OkHttpClient getTlsHttpClientWithoutClientAuthentication() {
     return TlsOkHttpClientBuilder.anOkHttpClient().withBesuCertificate(besuCertificate).build();
   }
 
