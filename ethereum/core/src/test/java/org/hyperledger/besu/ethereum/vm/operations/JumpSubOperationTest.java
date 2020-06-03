@@ -124,17 +124,44 @@ public class JumpSubOperationTest {
   }
 
   @Test
-  public void shouldHaltWithInvalidJumDestinationWhenLocationIsOutsideOfCodeRange() {
+  public void shouldJumpWhenLocationIsBeginSubAndAtEndOfCode() {
     final JumpSubOperation operation = new JumpSubOperation(gasCalculator);
     final MessageFrame frame =
+        createMessageFrameBuilder(Gas.of(1))
+            .pushStackItem(Bytes32.fromHexString("0x04"))
+            .code(new Code(Bytes.fromHexString("0x60045e005c")))
+            .returnStack(new ReturnStack())
+            .build();
+    frame.setPC(CURRENT_PC);
+
+    assertThat(operation.exceptionalHaltCondition(frame, null, evm)).isNotPresent();
+    operation.execute(frame);
+    assertThat(frame.popReturnStackItem()).isEqualTo(CURRENT_PC + 1);
+  }
+
+  @Test
+  public void shouldHaltWithInvalidJumDestinationWhenLocationIsOutsideOfCodeRange() {
+    final JumpSubOperation operation = new JumpSubOperation(gasCalculator);
+    final MessageFrame frameDestinationGreaterThanCodeSize =
         createMessageFrameBuilder(Gas.of(1))
             .pushStackItem(Bytes32.fromHexString("0xFFFFFFFF"))
             .code(new Code(Bytes.fromHexString("0x6801000000000000000c5e005c60115e5d5c5d")))
             .returnStack(new ReturnStack())
             .build();
-    frame.setPC(CURRENT_PC);
+    frameDestinationGreaterThanCodeSize.setPC(CURRENT_PC);
 
-    assertThat(operation.exceptionalHaltCondition(frame, null, null))
+    assertThat(operation.exceptionalHaltCondition(frameDestinationGreaterThanCodeSize, null, null))
+        .contains(ExceptionalHaltReason.INVALID_JUMP_DESTINATION);
+
+    final MessageFrame frameDestinationEqualsToCodeSize =
+        createMessageFrameBuilder(Gas.of(1))
+            .pushStackItem(Bytes32.fromHexString("0x05"))
+            .code(new Code(Bytes.fromHexString("0x60045e005c")))
+            .returnStack(new ReturnStack())
+            .build();
+    frameDestinationEqualsToCodeSize.setPC(CURRENT_PC);
+
+    assertThat(operation.exceptionalHaltCondition(frameDestinationEqualsToCodeSize, null, null))
         .contains(ExceptionalHaltReason.INVALID_JUMP_DESTINATION);
   }
 
