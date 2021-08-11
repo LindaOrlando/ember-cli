@@ -14,15 +14,29 @@
  */
 package org.hyperledger.besu.ethereum.mainnet.feemarket;
 
+import org.hyperledger.besu.ethereum.core.Transaction;
+import org.hyperledger.besu.ethereum.core.Wei;
+import org.hyperledger.besu.ethereum.core.fees.TransactionPriceCalculator;
+
+import java.util.Optional;
+import java.util.function.Supplier;
+
 public interface FeeMarket {
 
-  long getBasefeeMaxChangeDenominator();
+  default boolean implementsBaseFee() {
+    return false;
+  }
 
-  long getInitialBasefee();
+  TransactionPriceCalculator getTransactionPriceCalculator();
 
-  long getSlackCoefficient();
+  Wei minTransactionPriceInNextBlock(
+      Transaction transaction, Supplier<Optional<Long>> baseFeeSupplier);
 
-  static FeeMarket london() {
+  static BaseFeeMarket london() {
     return new LondonFeeMarket();
+  }
+
+  static FeeMarket legacy() {
+    return new LegacyFeeMarket();
   }
 }
