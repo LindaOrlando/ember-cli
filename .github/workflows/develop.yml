@@ -1,4 +1,4 @@
-name: docker develop
+name: docker develop build test and publish
 
 on:
   push:
